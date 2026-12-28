@@ -1,0 +1,422 @@
+%% IT Events Information Service - Architecture Diagrams
+%% This file contains Mermaid diagrams for system architecture visualization
+
+%% ============================================================================
+%% Component Diagram - System Architecture
+%% ============================================================================
+
+graph TB
+    subgraph "Client Layer"
+        CLI[CLI Client]
+        Browser[Web Browser]
+        API_Consumer[API Consumer]
+    end
+
+    subgraph "Presentation Layer"
+        Router[HTTP Router<br/>chi]
+        Handlers[HTTP Handlers]
+        Middleware[Middleware<br/>Logging, CORS, Auth]
+        Validators[Request Validators]
+    end
+
+    subgraph "Use Case Layer"
+        FetchEventsUC[Fetch Events<br/>Use Case]
+        SearchEventsUC[Search Events<br/>Use Case]
+        FilterEventsUC[Filter Events<br/>Use Case]
+        GetTagsUC[Get Tags<br/>Use Case]
+    end
+
+    subgraph "Domain Layer"
+        Event[Event Entity]
+        Location[Location Entity]
+        Filter[Filter Model]
+        Interfaces[Repository<br/>Interfaces]
+    end
+
+    subgraph "Infrastructure Layer"
+        DevEventsClient[dev.events<br/>API Client]
+        CacheManager[Cache Manager<br/>In-Memory]
+        HTTPClient[HTTP Client<br/>Wrapper]
+        Config[Configuration<br/>Manager]
+    end
+
+    subgraph "External Services"
+        DevEventsAPI[dev.events API<br/>https://dev.events]
+    end
+
+    CLI --> Router
+    Browser --> Router
+    API_Consumer --> Router
+    
+    Router --> Middleware
+    Middleware --> Handlers
+    Handlers --> Validators
+    
+    Handlers --> FetchEventsUC
+    Handlers --> SearchEventsUC
+    Handlers --> FilterEventsUC
+    Handlers --> GetTagsUC
+    
+    FetchEventsUC --> Interfaces
+    SearchEventsUC --> Interfaces
+    FilterEventsUC --> Interfaces
+    GetTagsUC --> Interfaces
+    
+    Interfaces --> Event
+    Interfaces --> Location
+    Interfaces --> Filter
+    
+    Interfaces -.implements.-> DevEventsClient
+    Interfaces -.implements.-> CacheManager
+    
+    DevEventsClient --> HTTPClient
+    HTTPClient --> DevEventsAPI
+    
+    DevEventsClient --> CacheManager
+    Config --> DevEventsClient
+    Config --> CacheManager
+
+    style CLI fill:#e1f5ff
+    style Browser fill:#e1f5ff
+    style API_Consumer fill:#e1f5ff
+    style Router fill:#fff4e6
+    style Handlers fill:#fff4e6
+    style FetchEventsUC fill:#f3e5f5
+    style SearchEventsUC fill:#f3e5f5
+    style Event fill:#e8f5e9
+    style DevEventsClient fill:#fce4ec
+    style CacheManager fill:#fce4ec
+    style DevEventsAPI fill:#ffebee
+
+%% ============================================================================
+%% Sequence Diagram - Fetch Events Flow
+%% ============================================================================
+
+sequenceDiagram
+    participant Client
+    participant Handler
+    participant Middleware
+    participant UseCase
+    participant Cache
+    participant APIClient
+    participant DevEventsAPI
+
+    Client->>Handler: GET /api/v1/events?country=US
+    Handler->>Middleware: Log request
+    Middleware->>Handler: Continue
+    Handler->>Handler: Validate query params
+    Handler->>UseCase: FetchEvents(filter)
+    
+    UseCase->>Cache: Get("events:US")
+    
+    alt Cache Hit
+        Cache-->>UseCase: Return cached events
+        UseCase-->>Handler: Events (cached=true)
+        Handler-->>Client: 200 OK + Events JSON
+    else Cache Miss
+        Cache-->>UseCase: Not found
+        UseCase->>APIClient: FetchEvents()
+        APIClient->>DevEventsAPI: GET /api/events
+        DevEventsAPI-->>APIClient: Events JSON
+        APIClient-->>UseCase: Parsed events
+        UseCase->>UseCase: Apply filter (country=US)
+        UseCase->>Cache: Set("events:US", events, TTL)
+        UseCase-->>Handler: Filtered events (cached=false)
+        Handler-->>Client: 200 OK + Events JSON
+    end
+
+%% ============================================================================
+%% Sequence Diagram - Search with Multiple Filters
+%% ============================================================================
+
+sequenceDiagram
+    participant Client
+    participant Handler
+    participant UseCase
+    participant FilterEngine
+    participant Cache
+    participant APIClient
+
+    Client->>Handler: GET /api/v1/events?country=DE&tags=kubernetes,golang
+    Handler->>Handler: Validate parameters
+    Handler->>UseCase: SearchEvents(country="DE", tags=["kubernetes","golang"])
+    
+    UseCase->>Cache: Get("events:all")
+    
+    alt Cache exists
+        Cache-->>UseCase: All events
+    else Cache miss
+        UseCase->>APIClient: FetchAllEvents()
+        APIClient-->>UseCase: All events
+        UseCase->>Cache: Set("events:all", events, TTL)
+    end
+    
+    UseCase->>FilterEngine: Filter(events, country="DE")
+    FilterEngine-->>UseCase: Events in Germany
+    
+    UseCase->>FilterEngine: Filter(events, tags=["kubernetes","golang"])
+    FilterEngine-->>UseCase: Events with matching tags
+    
+    UseCase-->>Handler: Filtered results
+    Handler-->>Client: 200 OK + Filtered Events JSON
+
+%% ============================================================================
+%% Sequence Diagram - Error Handling Flow
+%% ============================================================================
+
+sequenceDiagram
+    participant Client
+    participant Handler
+    participant Middleware
+    participant UseCase
+    participant APIClient
+    participant DevEventsAPI
+
+    Client->>Handler: GET /api/v1/events
+    Handler->>Middleware: Process request
+    Middleware->>UseCase: FetchEvents()
+    UseCase->>APIClient: FetchEvents()
+    
+    APIClient->>DevEventsAPI: GET /api/events
+    DevEventsAPI-->>APIClient: 503 Service Unavailable
+    
+    APIClient->>APIClient: Retry 1/3 (backoff 1s)
+    APIClient->>DevEventsAPI: GET /api/events
+    DevEventsAPI-->>APIClient: Timeout
+    
+    APIClient->>APIClient: Retry 2/3 (backoff 2s)
+    APIClient->>DevEventsAPI: GET /api/events
+    DevEventsAPI-->>APIClient: Timeout
+    
+    APIClient->>APIClient: Retry 3/3 (backoff 4s)
+    APIClient->>DevEventsAPI: GET /api/events
+    DevEventsAPI-->>APIClient: Timeout
+    
+    APIClient-->>UseCase: Error: API unavailable
+    UseCase-->>Handler: Error
+    Handler->>Middleware: Log error
+    Handler-->>Client: 503 Service Unavailable + Error JSON
+
+%% ============================================================================
+%% Container Diagram - Deployment Architecture
+%% ============================================================================
+
+graph TB
+    subgraph "Kubernetes Cluster"
+        subgraph "Ingress"
+            Ingress[Nginx Ingress<br/>Controller]
+        end
+        
+        subgraph "Application Namespace"
+            Service[Kubernetes Service<br/>ClusterIP]
+            
+            subgraph "Pods"
+                Pod1[App Pod 1<br/>Container]
+                Pod2[App Pod 2<br/>Container]
+                Pod3[App Pod 3<br/>Container]
+            end
+            
+            ConfigMap[ConfigMap<br/>Configuration]
+            Secret[Secret<br/>API Keys]
+        end
+        
+        subgraph "Monitoring"
+            Prometheus[Prometheus]
+            Grafana[Grafana]
+        end
+    end
+    
+    Internet[Internet] --> Ingress
+    Ingress --> Service
+    Service --> Pod1
+    Service --> Pod2
+    Service --> Pod3
+    
+    ConfigMap -.-> Pod1
+    ConfigMap -.-> Pod2
+    ConfigMap -.-> Pod3
+    
+    Secret -.-> Pod1
+    Secret -.-> Pod2
+    Secret -.-> Pod3
+    
+    Pod1 --> ExternalAPI[dev.events API]
+    Pod2 --> ExternalAPI
+    Pod3 --> ExternalAPI
+    
+    Prometheus --> Pod1
+    Prometheus --> Pod2
+    Prometheus --> Pod3
+    Grafana --> Prometheus
+
+    style Internet fill:#e3f2fd
+    style Ingress fill:#fff3e0
+    style Service fill:#f3e5f5
+    style Pod1 fill:#e8f5e9
+    style Pod2 fill:#e8f5e9
+    style Pod3 fill:#e8f5e9
+    style ConfigMap fill:#fce4ec
+    style Secret fill:#ffebee
+    style Prometheus fill:#e0f2f1
+    style Grafana fill:#e0f2f1
+    style ExternalAPI fill:#fff9c4
+
+%% ============================================================================
+%% Class Diagram - Domain Models
+%% ============================================================================
+
+classDiagram
+    class Event {
+        +string ID
+        +string Title
+        +Location Location
+        +DateRange Date
+        +string Description
+        +[]string Tags
+        +string Link
+        +time.Time CreatedAt
+        +time.Time UpdatedAt
+        +Validate() error
+        +MatchesFilter(Filter) bool
+    }
+
+    class Location {
+        +string Country
+        +string CountryCode
+        +string City
+        +string Venue
+        +float64 Latitude
+        +float64 Longitude
+        +Validate() error
+    }
+
+    class DateRange {
+        +time.Time Start
+        +time.Time End
+        +Duration() time.Duration
+        +IsUpcoming() bool
+        +IsPast() bool
+        +Validate() error
+    }
+
+    class Filter {
+        +string Country
+        +[]string Tags
+        +int Limit
+        +int Offset
+        +Validate() error
+        +HasCountry() bool
+        +HasTags() bool
+    }
+
+    class EventRepository {
+        <<interface>>
+        +FetchAll(ctx) []Event, error
+        +FetchByID(ctx, id) *Event, error
+        +Search(ctx, filter) []Event, error
+    }
+
+    class Cache {
+        <<interface>>
+        +Get(key) interface, bool
+        +Set(key, value, ttl)
+        +Delete(key)
+        +Clear()
+    }
+
+    class EventService {
+        -EventRepository repo
+        -Cache cache
+        +FetchEvents(ctx, filter) []Event, error
+        +GetEventByID(ctx, id) *Event, error
+        +GetTags(ctx) []string, error
+        +GetCountries(ctx) []Country, error
+    }
+
+    Event "1" --> "1" Location : has
+    Event "1" --> "1" DateRange : has
+    EventService --> EventRepository : uses
+    EventService --> Cache : uses
+    EventRepository ..> Event : returns
+    Filter ..> Event : filters
+
+%% ============================================================================
+%% State Diagram - Request Lifecycle
+%% ============================================================================
+
+stateDiagram-v2
+    [*] --> RequestReceived
+    RequestReceived --> ValidationInProgress : Validate
+    
+    ValidationInProgress --> InvalidRequest : Validation Failed
+    ValidationInProgress --> CacheCheck : Validation Passed
+    
+    InvalidRequest --> [*] : Return 400
+    
+    CacheCheck --> CacheHit : Data Found
+    CacheCheck --> CacheMiss : Data Not Found
+    
+    CacheHit --> ResponseReady : Return Cached
+    
+    CacheMiss --> FetchingFromAPI : Call External API
+    
+    FetchingFromAPI --> APISuccess : Success
+    FetchingFromAPI --> APIRetry : Transient Error
+    FetchingFromAPI --> APIFailure : Permanent Error
+    
+    APIRetry --> FetchingFromAPI : Retry < 3
+    APIRetry --> APIFailure : Retry >= 3
+    
+    APISuccess --> FilteringData : Apply Filters
+    FilteringData --> CachingData : Store in Cache
+    CachingData --> ResponseReady
+    
+    APIFailure --> ErrorResponse : Return 502/503
+    
+    ResponseReady --> [*] : Return 200
+    ErrorResponse --> [*]
+
+%% ============================================================================
+%% Flow Diagram - Cache Strategy
+%% ============================================================================
+
+flowchart TD
+    Start([Request Received]) --> CheckCache{Check Cache}
+    
+    CheckCache -->|Hit| ValidateAge{Cache Age<br/>< TTL?}
+    CheckCache -->|Miss| FetchAPI[Fetch from API]
+    
+    ValidateAge -->|Yes| ReturnCache[Return Cached Data]
+    ValidateAge -->|No| InvalidateCache[Invalidate Cache]
+    
+    InvalidateCache --> FetchAPI
+    
+    FetchAPI --> APICall{API Call<br/>Success?}
+    
+    APICall -->|Yes| StoreCache[Store in Cache<br/>with TTL]
+    APICall -->|No| CheckRetry{Retry<br/>Count < 3?}
+    
+    CheckRetry -->|Yes| Backoff[Exponential<br/>Backoff]
+    Backoff --> FetchAPI
+    CheckRetry -->|No| CheckStaleCache{Stale Cache<br/>Available?}
+    
+    CheckStaleCache -->|Yes| WarnStale[Return Stale Data<br/>with Warning]
+    CheckStaleCache -->|No| ReturnError[Return Error]
+    
+    StoreCache --> ReturnFresh[Return Fresh Data]
+    
+    ReturnCache --> End([Response Sent])
+    ReturnFresh --> End
+    WarnStale --> End
+    ReturnError --> End
+
+    style Start fill:#e8f5e9
+    style End fill:#e8f5e9
+    style CheckCache fill:#fff3e0
+    style ValidateAge fill:#fff3e0
+    style APICall fill:#fff3e0
+    style CheckRetry fill:#fff3e0
+    style CheckStaleCache fill:#fff3e0
+    style FetchAPI fill:#e1f5fe
+    style StoreCache fill:#f3e5f5
+    style ReturnError fill:#ffebee

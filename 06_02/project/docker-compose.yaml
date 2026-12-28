@@ -1,0 +1,32 @@
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: itevents-api
+    ports:
+      - "8080:8080"
+    environment:
+      - APP_SERVER_PORT=8080
+      - APP_SERVER_HOST=0.0.0.0
+      - APP_LOGGING_LEVEL=info
+      - APP_LOGGING_FORMAT=json
+      - APP_API_DEV_EVENTS_URL=https://dev.events/api/events
+      - APP_API_TIMEOUT=30s
+      - APP_API_MAX_RETRIES=3
+      - APP_CACHE_TTL=1h
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - itevents
+
+networks:
+  itevents:
+    driver: bridge

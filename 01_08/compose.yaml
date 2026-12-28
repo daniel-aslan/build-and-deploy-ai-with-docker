@@ -1,0 +1,11 @@
+services:
+  chat-app:
+    build: .
+    ports:
+      - "3001:3001"
+    models:
+      - llm
+
+models:
+  llm:
+    model: ai/smollm3

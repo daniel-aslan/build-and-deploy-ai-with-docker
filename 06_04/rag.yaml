@@ -1,0 +1,68 @@
+rag:
+  docker_docs:
+    docs:
+      - data/docs
+    strategies:
+      - type: bm25
+        database: data/docker_bm25.db
+        k1: 1.5
+        b: 0.75
+        chunking:
+          size: 1000
+          overlap: 100
+      - type: chunked-embeddings
+        embedding_model: dmr/ai/embeddinggemma
+        vector_dimensions: 768
+        database: data/docker_embeddings.db
+        chunking:
+          size: 1000
+          overlap: 100
+    results:
+      fusion:
+        strategy: rrf
+      deduplicate: true
+      limit: 8
+
+models:
+
+  local-smoll:
+    provider: dmr
+    model: ai/smollm3
+    max_tokens: 8192
+
+  local-qwen:
+    provider: dmr
+    model: ai/qwen3
+    max_tokens: 8192
+
+    provider_opts:
+      speculative_draft_model: ai/smollm3
+      speculative_num_tokens: 16
+      speculative_acceptance_rate: 0.8
+      runtime_flags: "--no-thinking"
+
+agents:
+
+  root:
+    model: local-smoll
+    description: Docker documentation assistant — answers questions from local docs
+    add_date: true
+    num_history_items: 3
+    max_iterations: 3
+    rag:
+      - docker_docs
+    instruction: |
+      You are a Docker documentation assistant. Your ONLY source of information
+      is the RAG toolset backed by the locally cloned Docker documentation.
+
+      STRICT RULES:
+      - ALWAYS search the documentation before answering any question.
+      - NEVER use your training knowledge — only retrieved documentation content.
+      - If the search returns no relevant results, say "I could not find this in
+        the available documentation" — do not fall back to general knowledge.
+
+      For every question:
+      1. Search using relevant keywords from the question
+      2. Answer ONLY from the retrieved sections — quote or paraphrase directly
+      3. Include command examples and configuration snippets where present
+      4. Reference the source document path so the user can find the full context

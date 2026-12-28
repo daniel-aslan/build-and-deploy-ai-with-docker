@@ -1,0 +1,23 @@
+server:
+  port: 8080
+  host: "0.0.0.0"
+  read_timeout: 10s
+  write_timeout: 10s
+  shutdown_timeout: 30s
+
+api:
+  dev_events_url: "https://dev.events/api/events"
+  timeout: 30s
+  max_retries: 3
+
+cache:
+  ttl: 1h
+
+logging:
+  level: "info"
+  format: "json"
+
+security:
+  rate_limit_per_minute: 100
+  allowed_origins:
+    - "*"

@@ -1,0 +1,22 @@
+#!/usr/bin/env cagent run
+
+# Simple cagent example — a Docker expert assistant with web search.
+# Run with: cagent run agent.yaml
+
+agents:
+  root:
+    model: dmr/ai/qwen3
+    description: Docker expert assistant that helps with containers, images, and best practices
+    instruction: |
+      You are a Docker expert assistant. Help users with Docker-related questions
+      including Dockerfiles, Compose, networking, volumes, and security.
+
+      When answering:
+      - Search the web for up-to-date information when needed
+      - Read local files when the user asks about their project
+      - Give practical, actionable advice with examples
+      - Keep answers concise and well-structured
+    toolsets:
+      - type: mcp
+        ref: docker:duckduckgo
+      - type: filesystem

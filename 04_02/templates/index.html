@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tech News Explorer - MCP Gateway Demo</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a1a3e 50%, #0d0d2b 100%);
+            min-height: 100vh;
+            color: #fff;
+            padding: 20px;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        header { text-align: center; margin-bottom: 30px; }
+        h1 { font-size: 2rem; margin-bottom: 5px; }
+        .subtitle { opacity: 0.7; font-size: 0.95rem; }
+
+        .arch {
+            text-align: center;
+            margin-bottom: 25px;
+            font-size: 0.85rem;
+            opacity: 0.6;
+        }
+
+        .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        @media (max-width: 800px) { .panels { grid-template-columns: 1fr; } }
+
+        .panel {
+            background: rgba(255,255,255,0.08);
+            border-radius: 15px;
+            padding: 25px;
+            border: 1px solid rgba(255,255,255,0.1);
+            transition: all 0.3s;
+        }
+        .panel.expanded {
+            grid-column: 1 / -1;
+        }
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid rgba(255,255,255,0.15);
+        }
+        .panel-header h2 { font-size: 1.1rem; }
+        .expand-btn {
+            width: auto;
+            padding: 4px 10px;
+            font-size: 0.75rem;
+            background: rgba(255,255,255,0.15);
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .expand-btn:hover { background: rgba(255,255,255,0.25); }
+
+        .form-group { margin-bottom: 15px; }
+        label {
+            display: block;
+            font-size: 0.85rem;
+            opacity: 0.8;
+            margin-bottom: 5px;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 8px;
+            background: rgba(255,255,255,0.1);
+            color: #fff;
+            font-size: 0.95rem;
+        }
+        input::placeholder { color: rgba(255,255,255,0.4); }
+        input:focus { outline: none; border-color: #6c63ff; }
+
+        button {
+            width: 100%;
+            padding: 12px;
+            background: #6c63ff;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        button:hover { background: #5a52d5; }
+        button:disabled { background: #444; cursor: not-allowed; }
+
+        .results {
+            margin-top: 15px;
+            padding: 15px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 10px;
+            font-size: 0.9rem;
+            line-height: 1.7;
+            word-wrap: break-word;
+            max-height: 500px;
+            overflow-y: auto;
+            display: none;
+        }
+        .results.visible { display: block; }
+        .results a { color: #9d97ff; text-decoration: none; }
+        .results a:hover { text-decoration: underline; }
+        .error { color: #ff6b6b; }
+        .loading { opacity: 0.6; font-style: italic; }
+
+        footer {
+            text-align: center;
+            margin-top: 30px;
+            opacity: 0.5;
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Tech News Explorer</h1>
+            <p class="subtitle">Powered by Docker MCP Gateway</p>
+        </header>
+
+        <div class="arch">
+            Browser &rarr; Flask App &rarr; MCP Gateway &rarr; [ hackernews | duckduckgo | wikipedia ]
+        </div>
+
+        <div class="panels">
+            <!-- Hacker News Panel -->
+            <div class="panel" id="hnPanel">
+                <div class="panel-header">
+                    <h2>Hacker News</h2>
+                    <button class="expand-btn" onclick="togglePanel('hnPanel')">Expand</button>
+                </div>
+                <button onclick="topStories()" id="hnBtn">Get Top Stories</button>
+                <div class="results" id="hnResults"></div>
+            </div>
+
+            <!-- Search Panel -->
+            <div class="panel" id="searchPanel">
+                <div class="panel-header">
+                    <h2>Web Search</h2>
+                    <button class="expand-btn" onclick="togglePanel('searchPanel')">Expand</button>
+                </div>
+                <div class="form-group">
+                    <label>Search query</label>
+                    <input type="text" id="searchQuery" placeholder="e.g. Docker containers"
+                           onkeypress="if(event.key==='Enter') searchNews()">
+                </div>
+                <button onclick="searchNews()" id="searchBtn">Search</button>
+                <div class="results" id="searchResults"></div>
+            </div>
+
+            <!-- Wikipedia Panel -->
+            <div class="panel" id="wikiPanel">
+                <div class="panel-header">
+                    <h2>Wikipedia</h2>
+                    <button class="expand-btn" onclick="togglePanel('wikiPanel')">Expand</button>
+                </div>
+                <div class="form-group">
+                    <label>Topic</label>
+                    <input type="text" id="wikiTopic" placeholder="e.g. Kubernetes"
+                           onkeypress="if(event.key==='Enter') wikiLookup()">
+                </div>
+                <button onclick="wikiLookup()" id="wikiBtn">Look Up</button>
+                <div class="results" id="wikiResults"></div>
+            </div>
+        </div>
+
+        <footer>
+            <p>MCP Gateway Demo | LinkedIn Learning</p>
+        </footer>
+    </div>
+
+    <script>
+        function togglePanel(id) {
+            const panel = document.getElementById(id);
+            const btn = panel.querySelector('.expand-btn');
+            panel.classList.toggle('expanded');
+            btn.textContent = panel.classList.contains('expanded') ? 'Collapse' : 'Expand';
+        }
+
+        async function topStories() {
+            const btn = document.getElementById('hnBtn');
+            const results = document.getElementById('hnResults');
+            btn.disabled = true;
+            showResult(results, 'Fetching top stories via MCP Gateway...', false, true);
+            try {
+                const response = await fetch('/top-stories', { method: 'POST' });
+                const data = await response.json();
+                showResult(results, data.error ? data.error : data.result, !!data.error);
+            } catch (e) {
+                showResult(results, 'Connection error. Is the app running?', true);
+            }
+            btn.disabled = false;
+        }
+
+        async function searchNews() {
+            const query = document.getElementById('searchQuery').value.trim();
+            const btn = document.getElementById('searchBtn');
+            const results = document.getElementById('searchResults');
+            if (!query) { showResult(results, 'Please enter a search query.', true); return; }
+            btn.disabled = true;
+            showResult(results, 'Searching via MCP Gateway...', false, true);
+            try {
+                const response = await fetch('/search-news', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query })
+                });
+                const data = await response.json();
+                showResult(results, data.error ? data.error : data.result, !!data.error);
+            } catch (e) {
+                showResult(results, 'Connection error. Is the app running?', true);
+            }
+            btn.disabled = false;
+        }
+
+        async function wikiLookup() {
+            const topic = document.getElementById('wikiTopic').value.trim();
+            const btn = document.getElementById('wikiBtn');
+            const results = document.getElementById('wikiResults');
+            if (!topic) { showResult(results, 'Please enter a topic.', true); return; }
+            btn.disabled = true;
+            showResult(results, 'Looking up via MCP Gateway...', false, true);
+            try {
+                const response = await fetch('/wiki-lookup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ topic })
+                });
+                const data = await response.json();
+                showResult(results, data.error ? data.error : data.result, !!data.error);
+            } catch (e) {
+                showResult(results, 'Connection error. Is the app running?', true);
+            }
+            btn.disabled = false;
+        }
+
+        function showResult(el, text, isError = false, isLoading = false) {
+            el.classList.add('visible');
+            el.className = 'results visible' +
+                (isError ? ' error' : '') +
+                (isLoading ? ' loading' : '');
+            if (isError || isLoading) {
+                el.textContent = text;
+            } else {
+                el.innerHTML = text;
+            }
+        }
+    </script>
+</body>
+</html>

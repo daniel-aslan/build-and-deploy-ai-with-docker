@@ -1,0 +1,19 @@
+services:
+  news-app:
+    build: .
+    ports:
+      - "3001:3001"
+    environment:
+      - MCP_GATEWAY_URL=http://mcp-gateway:8811/sse
+    depends_on:
+      - mcp-gateway
+
+  mcp-gateway:
+    image: docker/mcp-gateway
+    command:
+      - --transport=sse
+      - --servers=mcp-hackernews,duckduckgo,wikipedia-mcp
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "8811:8811"

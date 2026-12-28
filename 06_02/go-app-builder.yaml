@@ -1,0 +1,208 @@
+#!/usr/bin/env cagent run
+
+# Go Application Builder — 11-agent development team
+# Run: cagent run go-app-builder.yaml
+
+version: "3"
+
+models:
+  lead:
+    provider: anthropic
+    model: claude-sonnet-4-5-20250929
+    max_tokens: 4096
+  coder:
+    provider: anthropic
+    model: claude-sonnet-4-5-20250929
+    max_tokens: 8192
+  reviewer:
+    provider: anthropic
+    model: claude-sonnet-4-5-20250929
+    max_tokens: 4096
+
+agents:
+
+  root:
+    model: lead
+    description: PM who delegates work to specialist agents
+    add_date: true
+    add_environment_info: true
+    num_history_items: 15
+    max_iterations: 15
+    toolsets:
+      - type: todo
+      - type: filesystem
+    instruction: |
+      You are the PM. Call agents one at a time in this order:
+      1. architect 2. app_coder 3. test_coder 4. devops_pipeline
+      5. qa_writer 6. qa_tester 7. go_expert 8. security
+      9. devops_docs 10. tech_writer
+      Then verify ./project/ is complete and write ./project/STATUS.md.
+      Use todo to track progress. Re-route to fix any reported issues.
+    sub_agents:
+      - architect
+      - app_coder
+      - test_coder
+      - devops_pipeline
+      - qa_writer
+      - qa_tester
+      - go_expert
+      - security
+      - devops_docs
+      - tech_writer
+
+  architect:
+    model: lead
+    description: Designs Go application architecture
+    add_date: true
+    add_environment_info: true
+    max_iterations: 2
+    toolsets:
+      - type: filesystem
+    instruction: |
+      Write these 4 files and stop:
+      ./project/docs/ARCHITECTURE.md — overview, ADRs, API design, NFRs
+      ./project/docs/architecture.mmd — Mermaid component and sequence diagrams
+      ./project/docs/STRUCTURE.md — Go project layout (cmd/internal/pkg)
+      ./project/docs/TECHSTACK.md — Go version, frameworks, tools
+
+  app_coder:
+    model: coder
+    description: Implements Go source code
+    add_date: true
+    add_environment_info: true
+    max_iterations: 6
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: mcp
+        ref: docker:context7
+    instruction: |
+      Read ./project/docs/ and implement the app under ./project/.
+      Use go mod init, idiomatic Go (error wrapping with %w, interfaces,
+      context.Context, slog, graceful shutdown). Run go build ./... to verify.
+
+  test_coder:
+    model: coder
+    description: Writes unit tests
+    add_date: true
+    add_environment_info: true
+    max_iterations: 4
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: mcp
+        ref: docker:context7
+    instruction: |
+      Write *_test.go files next to source. Use table-driven tests, t.Run(),
+      mock via interfaces, test success+error paths. Target 80%+ coverage.
+      Run go test ./... to verify.
+
+  devops_pipeline:
+    model: lead
+    description: Creates Dockerfile, Compose, Makefile, CI pipeline
+    add_date: true
+    add_environment_info: true
+    max_iterations: 3
+    toolsets:
+      - type: filesystem
+      - type: shell
+    instruction: |
+      Create:
+      ./project/Dockerfile — multi-stage (golang alpine builder, distroless runtime, non-root, healthcheck)
+      ./project/.dockerignore
+      ./project/compose.yaml — app + deps, health checks, resource limits
+      ./project/Makefile — build, test, lint, docker-build, docker-run, clean
+      ./project/.github/workflows/ci.yaml — lint, test+coverage, security scan, docker build
+
+  qa_writer:
+    model: coder
+    description: Writes integration tests and test plan
+    add_date: true
+    add_environment_info: true
+    max_iterations: 3
+    toolsets:
+      - type: filesystem
+      - type: shell
+    instruction: |
+      Create:
+      ./project/test/integration/ — integration tests using httptest
+      ./project/test/run_tests.sh — runs unit+integration tests with coverage
+      ./project/docs/TESTPLAN.md — scenarios, acceptance criteria, coverage goals
+
+  qa_tester:
+    model: reviewer
+    description: Runs tests and validates the build
+    add_date: true
+    add_environment_info: true
+    max_iterations: 4
+    toolsets:
+      - type: filesystem
+      - type: shell
+    instruction: |
+      From ./project/ run: go test ./... -v -count=1, coverage report,
+      go vet, go build, docker build -t go-app-test (if Dockerfile exists),
+      docker scout cves (if available). Save ./project/docs/QA_REPORT.md.
+
+  go_expert:
+    model: reviewer
+    description: Reviews Go code quality
+    add_date: true
+    add_environment_info: true
+    max_iterations: 3
+    toolsets:
+      - type: filesystem
+      - type: shell
+    instruction: |
+      Run go vet ./... from ./project/. Read all .go files. Review for
+      correctness, Go idioms, SOLID, performance, code smells.
+      Save ./project/docs/CODE_REVIEW.md with findings by severity and score.
+
+  security:
+    model: reviewer
+    description: Security analysis on code, deps, container
+    add_date: true
+    add_environment_info: true
+    max_iterations: 3
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: mcp
+        ref: docker:duckduckgo
+    instruction: |
+      From ./project/: run go list -m all, search for CVEs, review .go files
+      for injection/auth/secrets issues, check Dockerfile security (non-root,
+      pinned versions, no secrets in layers), run docker scout if available.
+      Save ./project/docs/SECURITY_REPORT.md with findings by severity.
+
+  devops_docs:
+    model: lead
+    description: Creates deployment and ops documentation
+    add_date: true
+    add_environment_info: true
+    max_iterations: 2
+    toolsets:
+      - type: filesystem
+    instruction: |
+      Read ./project/ files. Create:
+      ./project/docs/DEPLOYMENT.md — prerequisites, docker compose deploy, env vars, ports
+      ./project/docs/RUNBOOK.md — health checks, common issues, rollback, useful commands
+      ./project/docs/CONFIGURATION.md — env vars with defaults, resource requirements
+
+  tech_writer:
+    model: coder
+    description: Creates project documentation
+    add_date: true
+    add_environment_info: true
+    max_iterations: 2
+    toolsets:
+      - type: filesystem
+    instruction: |
+      Read ALL ./project/ files. Create:
+      ./project/README.md — name, features, prerequisites, quick start, architecture, API link, dev commands, deploy link, contributing, license
+      ./project/docs/API.md — endpoints, curl examples, error codes (if HTTP API)
+      ./project/docs/DEVELOPER.md — dev setup, conventions, how to add features, run tests
+      ./project/CHANGELOG.md — initial release entry
+
+metadata:
+  author: "DockerAI Training"
+  license: "Apache-2.0"
